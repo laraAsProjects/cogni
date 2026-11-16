@@ -41,7 +41,9 @@ MODEL = "claude-opus-4-8"
 # rewritten on every new entry - fine for a personal tool's request
 # volume, no need for a real DB/TTL/eviction policy. Not gitignored's
 # `.env` company by accident - see .gitignore.
-_CACHE_PATH = os.path.join(os.path.dirname(__file__), "cache.json")
+# COGNI_CACHE_PATH lets a deployment keep the cache outside the code
+# directory (e.g. on a Docker volume, so it survives container rebuilds).
+_CACHE_PATH = os.environ.get("COGNI_CACHE_PATH") or os.path.join(os.path.dirname(__file__), "cache.json")
 _cache_lock = threading.Lock()
 
 

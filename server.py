@@ -18,6 +18,8 @@ import json
 import logging
 import os
 import secrets
+import threading
+from datetime import datetime, timezone
 
 from anthropic import APIStatusError
 from dotenv import load_dotenv
@@ -46,12 +48,34 @@ logger = logging.getLogger("cogni")
 # first visit via ?key=...
 UI_ACCESS_KEY = os.environ.get("UI_ACCESS_KEY")
 
+# Optional safety net on top of the access key: at most this many lookups
+# per day (UTC) for the whole server, across all users. Deliberately one
+# global counter rather than per IP - per-IP limits are easy to get around
+# (new IP, VPN) and don't cap the total bill, which is the point here.
+# In memory only, so a restart resets it; fine for a safety net. Unset or
+# 0 = no limit.
+DAILY_REQUEST_LIMIT = int(os.environ.get("DAILY_REQUEST_LIMIT") or 0)
+_daily_lock = threading.Lock()
+_daily_count = {"day": None, "count": 0}
+
 
 def require_access_key(x_cogni_key: str | None = Header(default=None)) -> None:
     if not UI_ACCESS_KEY:
         return  # no key configured (e.g. plain localhost use) - open access
     if not x_cogni_key or not secrets.compare_digest(x_cogni_key, UI_ACCESS_KEY):
         raise HTTPException(status_code=401, detail="Missing or invalid access key")
+
+
+def enforce_daily_limit() -> None:
+    if not DAILY_REQUEST_LIMIT:
+        return
+    today = datetime.now(timezone.utc).date()
+    with _daily_lock:
+        if _daily_count["day"] != today:
+            _daily_count["day"], _daily_count["count"] = today, 0
+        if _daily_count["count"] >= DAILY_REQUEST_LIMIT:
+            raise HTTPException(status_code=429, detail="Daily lookup limit reached - please try again tomorrow.")
+        _daily_count["count"] += 1
 
 
 class TranslateRequest(BaseModel):
@@ -61,7 +85,9 @@ class TranslateRequest(BaseModel):
     mode: str = "auto"  # "auto" | "expression" | "text"
 
 
-@app.post("/api/translate", dependencies=[Depends(require_access_key)])
+# Order matters: the access key is checked first, so requests without a
+# valid key never use up the daily limit.
+@app.post("/api/translate", dependencies=[Depends(require_access_key), Depends(enforce_daily_limit)])
 def api_translate(req: TranslateRequest) -> StreamingResponse:
     def event_stream():
         # Each line is one JSON event: {"type": "status"|"delta"|"done"|"error", ...}
