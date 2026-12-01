@@ -98,7 +98,8 @@ they are deliberately few.
 
 ## Status
 
-A working personal project, run locally. It is not hardened for public
-hosting: there is only an optional shared access key, no per-user
-authentication or rate limiting. Ideas for next steps are in
-[ROADMAP.md](ROADMAP.md).
+A working personal project for private use. It is not hardened for open
+public use: there is only an optional shared access key and an optional
+daily limit for the whole server, no per-user authentication or rate
+limiting. `deploy/setup-cogni.sh` adds it to an existing Docker Compose +
+Caddy server. Ideas for next steps are in [ROADMAP.md](ROADMAP.md).
